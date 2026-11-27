@@ -28,6 +28,22 @@ class MelisCmsSliderDetailsController extends MelisAbstractActionController
     }
 
     /**
+     * Slide link check, same rule as the React API: relative URL, or http, https, mailto, tel.
+     */
+    private function isSafeLinkUrl($url)
+    {
+        $url = trim((string) $url);
+        if ($url === '') {
+            return true;
+        }
+        $probe = preg_replace('/[\s\x00-\x1F\x7F]+/', '', $url);
+        if (!preg_match('#^([a-zA-Z][a-zA-Z0-9+.\-]*):#', (string) $probe, $m)) {
+            return true;
+        }
+        return in_array(strtolower($m[1]), ['http', 'https', 'mailto', 'tel'], true);
+    }
+
+    /**
      * renders the page container
      * @return \Laminas\View\Model\ViewModel
     // Action rights (capabilities) also enforced in the legacy views (Mantis #0011501)
@@ -435,6 +451,23 @@ class MelisCmsSliderDetailsController extends MelisAbstractActionController
             $newImage  = $this->getRequest()->getFiles()->toArray()['mcsdetail_img']['name'] ?? '';
             if (!$this->capAllowed($capNeeded) || ($newImage !== '' && !$this->capAllowed('slides.image.create'))) {
                 return $this->capDeniedJson($textTitle);
+            }
+
+            // Slide link: same rule as the React form (http, https, mailto, tel or relative URL),
+            // message and label in the back-office language (Mantis #0011249)
+            $linkToCheck = trim((string) ($postValues['mcsdetail_link'] ?? ''));
+            if ($linkToCheck !== '' && !$this->isSafeLinkUrl($linkToCheck)) {
+                $translator = $this->getServiceManager()->get('translator');
+                return new JsonModel([
+                    'success' => 0,
+                    'textTitle' => $textTitle,
+                    'textMessage' => $textMessage,
+                    'errors' => ['mcsdetail_link' => [
+                        'invalidUrl' => $translator->translate('tr_MelisCmsSliderDetails_link_invalid'),
+                        'label' => $translator->translate('tr_MelisCmsSliderDetails_list_col_link'),
+                    ]],
+                    'chunk' => [],
+                ]);
             }
 
             if (empty($postValues['mcsdetail_id'])) {
