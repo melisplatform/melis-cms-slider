@@ -21,6 +21,9 @@ use Laminas\View\Model\ViewModel;
 
 class MelisCmsSliderDetailsController extends MelisAbstractActionController
 {
+    // Action rights (capabilities) also enforced in the legacy views (Mantis #0011501)
+    use SliderCapabilityTrait;
+
     /** @INFO: Tool access check. */
     private function hasAccess($key)
     {
@@ -46,9 +49,6 @@ class MelisCmsSliderDetailsController extends MelisAbstractActionController
     /**
      * renders the page container
      * @return \Laminas\View\Model\ViewModel
-    // Action rights (capabilities) also enforced in the legacy views (Mantis #0011501)
-    use SliderCapabilityTrait;
-
      */
     public function renderSliderPageAction()
     {
