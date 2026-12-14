@@ -4,7 +4,8 @@
     }
 </style>
 
-<div id="<?php echo $this->pluginId?>">
+<?php // pluginId escaped for the attribute. ?>
+<div id="<?php echo $this->escapeHtmlAttr($this->pluginId)?>">
     <?php if (!empty($this->showSlider)){?>
     	<div class="container">
             <!-- data-bs-ride="carousel" -->
