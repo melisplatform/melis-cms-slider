@@ -172,7 +172,8 @@ class MelisReactApiCmsSliderController extends MelisAbstractActionController
     public function getAction(): HttpResponse
     {
         if ($deny = $this->denyUnlessAccess()) { return $deny; }
-        if ($denyCap = $this->denyUnlessCan('edit')) { return $denyCap; }
+        // 'open' is the declared capability for entering a slider.
+        if ($denyCap = $this->denyUnlessCan('open')) { return $denyCap; }
 
         $id = (int) $this->params()->fromRoute('id', 0);
         if ($id <= 0) {
@@ -196,12 +197,14 @@ class MelisReactApiCmsSliderController extends MelisAbstractActionController
     /** POST /sliders/save */
     public function saveAction(): HttpResponse
     {
+        if ($deny = $this->denyUnlessVerb(['POST'])) { return $deny; }
         if ($deny = $this->denyUnlessAccess()) { return $deny; }
 
         try {
             $body = json_decode($this->getRequest()->getContent(), true) ?? [];
             $id   = isset($body['id']) && $body['id'] ? (int) $body['id'] : null;
-            if ($denyCap = $this->denyUnlessCan($id ? 'edit' : 'create')) { return $denyCap; }
+            // Editing a slider here only renames it → 'rename' (or 'create' for a new one).
+            if ($denyCap = $this->denyUnlessCan($id ? 'rename' : 'create')) { return $denyCap; }
 
             $name   = $this->stripTags((string) ($body['name'] ?? ''));
             $pageId = isset($body['pageId']) && $body['pageId'] !== '' && $body['pageId'] !== null
@@ -241,6 +244,7 @@ class MelisReactApiCmsSliderController extends MelisAbstractActionController
     /** DELETE /sliders/delete/:id */
     public function deleteAction(): HttpResponse
     {
+        if ($deny = $this->denyUnlessVerb(['POST', 'DELETE'])) { return $deny; }
         if ($deny = $this->denyUnlessAccess()) { return $deny; }
         if ($denyCap = $this->denyUnlessCan('delete')) { return $denyCap; }
 
@@ -280,7 +284,9 @@ class MelisReactApiCmsSliderController extends MelisAbstractActionController
     public function slidesAction(): HttpResponse
     {
         if ($deny = $this->denyUnlessAccess()) { return $deny; }
-        if ($denyCap = $this->denyUnlessCan('list')) { return $denyCap; }
+        // Lists the slides of a slider → 'slides.list'
+        // (the flat 'list' capability only covers the slider list).
+        if ($denyCap = $this->denyUnlessCan('slides.list')) { return $denyCap; }
 
         $sliderId = (int) $this->params()->fromRoute('id', 0);
         if ($sliderId <= 0) {
@@ -310,8 +316,10 @@ class MelisReactApiCmsSliderController extends MelisAbstractActionController
     /** POST /sliders/slides/reorder  body: { sliderId, ids:[id,...] } */
     public function reorderAction(): HttpResponse
     {
+        if ($deny = $this->denyUnlessVerb(['POST'])) { return $deny; }
         if ($deny = $this->denyUnlessAccess()) { return $deny; }
-        if ($denyCap = $this->denyUnlessCan('edit')) { return $denyCap; }
+        // Reordering mutates the slides → 'slides.edit'.
+        if ($denyCap = $this->denyUnlessCan('slides.edit')) { return $denyCap; }
 
         try {
             $body     = json_decode($this->getRequest()->getContent(), true) ?? [];
@@ -341,7 +349,8 @@ class MelisReactApiCmsSliderController extends MelisAbstractActionController
     public function slideGetAction(): HttpResponse
     {
         if ($deny = $this->denyUnlessAccess()) { return $deny; }
-        if ($denyCap = $this->denyUnlessCan('edit')) { return $denyCap; }
+        // Reading one slide = slides-level read access.
+        if ($denyCap = $this->denyUnlessCan('slides.list')) { return $denyCap; }
 
         $id = (int) $this->params()->fromRoute('id', 0);
         if ($id <= 0) {
@@ -368,12 +377,14 @@ class MelisReactApiCmsSliderController extends MelisAbstractActionController
     /** POST /sliders/slide/save */
     public function slideSaveAction(): HttpResponse
     {
+        if ($deny = $this->denyUnlessVerb(['POST'])) { return $deny; }
         if ($deny = $this->denyUnlessAccess()) { return $deny; }
 
         try {
             $body     = json_decode($this->getRequest()->getContent(), true) ?? [];
             $id       = isset($body['id']) && $body['id'] ? (int) $body['id'] : null;
-            if ($denyCap = $this->denyUnlessCan($id ? 'edit' : 'create')) { return $denyCap; }
+            // Slides have their own capability branch.
+            if ($denyCap = $this->denyUnlessCan($id ? 'slides.edit' : 'slides.create')) { return $denyCap; }
 
             $sliderId = (int) ($body['sliderId'] ?? 0);
             if ($sliderId <= 0) {
@@ -394,6 +405,14 @@ class MelisReactApiCmsSliderController extends MelisAbstractActionController
             $sub3   = mb_substr((string) ($body['sub3'] ?? ''), 0, 65535);
             $link   = $this->stripTags((string) ($body['link'] ?? ''));
             $img    = trim((string) ($body['img'] ?? ''));
+
+            // img must be a path produced by slideUploadAction.
+            if ($img !== '' && !$this->isValidSlideImagePath($img)) {
+                return $this->jsonResponse([
+                    'success' => false,
+                    'error'   => "Chemin d'image invalide : utilisez l'upload (/media/sliders/<id>/<fichier>).",
+                ], 400);
+            }
 
             if ($link !== '' && !$this->isSafeUrl($link)) {
                 return $this->jsonResponse([
@@ -441,8 +460,11 @@ class MelisReactApiCmsSliderController extends MelisAbstractActionController
     /** DELETE /sliders/slide/delete/:id */
     public function slideDeleteAction(): HttpResponse
     {
+        if ($deny = $this->denyUnlessVerb(['POST', 'DELETE'])) { return $deny; }
         if ($deny = $this->denyUnlessAccess()) { return $deny; }
-        if ($denyCap = $this->denyUnlessCan('delete')) { return $denyCap; }
+        // Deleting a slide is gated by 'slides.delete', not by the
+        // slider-level 'delete'.
+        if ($denyCap = $this->denyUnlessCan('slides.delete')) { return $denyCap; }
 
         $id = (int) $this->params()->fromRoute('id', 0);
         if ($id <= 0) {
@@ -486,8 +508,10 @@ class MelisReactApiCmsSliderController extends MelisAbstractActionController
     /** POST /sliders/slide/upload  (multipart: field "image", query/post sliderId) → { path } */
     public function slideUploadAction(): HttpResponse
     {
+        if ($deny = $this->denyUnlessVerb(['POST'])) { return $deny; }
         if ($deny = $this->denyUnlessAccess()) { return $deny; }
-        if ($denyCap = $this->denyUnlessCan('edit')) { return $denyCap; }
+        // Uploading a slide image → 'slides.image.create'.
+        if ($denyCap = $this->denyUnlessCan('slides.image.create')) { return $denyCap; }
 
         try {
             $sliderId = (int) ($this->params()->fromQuery('sliderId', 0) ?: $this->params()->fromPost('sliderId', 0));
@@ -603,10 +627,38 @@ class MelisReactApiCmsSliderController extends MelisAbstractActionController
         $webPath = trim($webPath);
         if ($webPath === '') { return; }
         $abs = $this->publicRoot() . '/' . ltrim($webPath, '/');
-        // Garde-fou : rester sous public/media/sliders/
-        $base = $this->publicRoot() . '/media/sliders/';
-        if (strpos($abs, $base) !== 0) { return; }
-        if (is_file($abs)) { @chmod($abs, 0777); @unlink($abs); }
+        // Resolve the real path before the containment check.
+        $real = realpath($abs);
+        $base = realpath($this->publicRoot() . '/media/sliders');
+        if ($real === false || $base === false
+            || strpos($real, $base . DIRECTORY_SEPARATOR) !== 0) {
+            return;
+        }
+        if (is_file($real)) { @unlink($real); }
+    }
+
+    /**
+     * A slide image path must be exactly what slideUploadAction produces.
+     */
+    private function isValidSlideImagePath(string $img): bool
+    {
+        return (bool) preg_match('#^/media/sliders/\d+/[A-Za-z0-9_\-]+\.[A-Za-z0-9]+$#', $img);
+    }
+
+    /**
+     * Restricts a mutating endpoint to the given HTTP verbs (405 otherwise).
+     * Returns the 405 response or null.
+     */
+    private function denyUnlessVerb(array $verbs): ?HttpResponse
+    {
+        $method = strtoupper($this->getRequest()->getMethod());
+        if (!in_array($method, $verbs, true)) {
+            return $this->jsonResponse(
+                ['success' => false, 'error' => implode(' or ', $verbs) . ' required'],
+                405
+            );
+        }
+        return null;
     }
 
     private function isAuthenticated(): bool
