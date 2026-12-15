@@ -20,10 +20,27 @@ class MelisCmsSliderListController extends MelisAbstractActionController
 
     const LOG_DELETE = 'CMS_SLIDER_DELETE';
 
+    /**
+     * Read by MelisCoreAuthorizationListener: direct HTTP requests to this
+     * controller require the Slider tool right.
+     */
+    const MELIS_KEY = 'meliscms_slider_tools_section';
+
     /** @INFO: Tool access check. */
     private function hasAccess($key)
     {
         return $this->getServiceManager()->get('MelisCoreRights')->canAccess($key);
+    }
+
+    /**
+     * True when the resolved image path stays inside the public webroot.
+     */
+    private function isDeletableUploadPath($path)
+    {
+        $real = realpath($path);
+        $publicRoot = realpath('public');
+        return $real !== false && $publicRoot !== false
+            && strpos($real, $publicRoot . DIRECTORY_SEPARATOR) === 0;
     }
 
     /**
@@ -395,13 +412,15 @@ class MelisCmsSliderListController extends MelisAbstractActionController
 
         if ($this->getRequest()->isPost()) {
             $postValues = $this->getRequest()->getPost()->toArray();
-            $sliderId = $postValues['sliderId'];
+            // The id is used in filesystem paths (rmdir): cast to int.
+            $sliderId = (int) $postValues['sliderId'];
             $fileUploadPath = null;
             //attempt to delete files first before deleting db data
-            $details = $sliderDetailsTable->getEntryByField('mcsdetail_mcslider_id', $postValues['sliderId']);
+            $details = $sliderDetailsTable->getEntryByField('mcsdetail_mcslider_id', $sliderId);
             foreach ($details as $detail) {
                 $fileUploadPath = 'public' . $detail->mcsdetail_img;
-                if (file_exists($fileUploadPath)) {
+                // Containment check before unlink.
+                if (file_exists($fileUploadPath) && $this->isDeletableUploadPath($fileUploadPath)) {
                     if (is_readable($fileUploadPath) && is_writable($fileUploadPath)) {
                         unlink($fileUploadPath);
                     }
@@ -409,8 +428,8 @@ class MelisCmsSliderListController extends MelisAbstractActionController
             }
 
             //remove emptied folder
-            if (file_exists('public' . $confSlidersUpload['imagesPath'] . $postValues['sliderId'])) {
-                rmdir('public' . $confSlidersUpload['imagesPath'] . $postValues['sliderId']);
+            if (file_exists('public' . $confSlidersUpload['imagesPath'] . $sliderId)) {
+                rmdir('public' . $confSlidersUpload['imagesPath'] . $sliderId);
             }
             //delete db data
             if ($melisSliderSvc->deleteSlider($sliderId)) {
