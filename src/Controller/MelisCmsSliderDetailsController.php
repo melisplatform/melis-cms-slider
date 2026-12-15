@@ -27,6 +27,9 @@ class MelisCmsSliderDetailsController extends MelisAbstractActionController
      */
     const MELIS_KEY = 'meliscms_slider_tools_section';
 
+    // Action rights (capabilities) also enforced in the legacy views (Mantis #0011501)
+    use SliderCapabilityTrait;
+
     /** @INFO: Tool access check. */
     private function hasAccess($key)
     {
@@ -211,6 +214,7 @@ class MelisCmsSliderDetailsController extends MelisAbstractActionController
      */
     public function renderSliderTabsContentHeaderAddAction()
     {
+        if (!$this->capAllowed('slides.create')) { return $this->capHiddenView(); }
         $view = new ViewModel();
         $melisKey = $this->params()->fromRoute('melisKey', '');
         $sliderId = (int) $this->params()->fromQuery('sliderId', '');
@@ -245,6 +249,7 @@ class MelisCmsSliderDetailsController extends MelisAbstractActionController
 
     public function renderSliderContentActionDeleteAction()
     {
+        if (!$this->capAllowed('slides.delete')) { return $this->capHiddenView(); }
         $view = new ViewModel();
         $melisKey = $this->params()->fromRoute('melisKey', '');
         $sliderId = (int) $this->params()->fromQuery('sliderId', '');
@@ -459,14 +464,27 @@ class MelisCmsSliderDetailsController extends MelisAbstractActionController
             ];
             $postValues = array_merge($postValues, $melisTool->sanitizePost($sanitize));
 
-            // Slide link validated with the same rule as the React API (isSafeUrl).
+            // Action rights: new slide → 'slides.create', existing one → 'slides.edit'; a new image
+            // file → 'slides.image.create' (same mapping as the React API)
+            $capNeeded = empty($postValues['mcsdetail_id']) ? 'slides.create' : 'slides.edit';
+            $newImage  = $this->getRequest()->getFiles()->toArray()['mcsdetail_img']['name'] ?? '';
+            if (!$this->capAllowed($capNeeded) || ($newImage !== '' && !$this->capAllowed('slides.image.create'))) {
+                return $this->capDeniedJson($textTitle);
+            }
+
+            // Slide link: same rule as the React form (http, https, mailto, tel or relative URL),
+            // message and label in the back-office language (Mantis #0011249)
             $linkToCheck = trim((string) ($postValues['mcsdetail_link'] ?? ''));
             if ($linkToCheck !== '' && !$this->isSafeLinkUrl($linkToCheck)) {
+                $translator = $this->getServiceManager()->get('translator');
                 return new JsonModel([
                     'success' => 0,
                     'textTitle' => $textTitle,
                     'textMessage' => $textMessage,
-                    'errors' => ['mcsdetail_link' => ['invalidUrl' => 'Invalid URL scheme (http, https, mailto, tel or relative only)', 'label' => 'Link']],
+                    'errors' => ['mcsdetail_link' => [
+                        'invalidUrl' => $translator->translate('tr_MelisCmsSliderDetails_link_invalid'),
+                        'label' => $translator->translate('tr_MelisCmsSliderDetails_list_col_link'),
+                    ]],
                     'chunk' => [],
                 ]);
             }
@@ -517,8 +535,11 @@ class MelisCmsSliderDetailsController extends MelisAbstractActionController
                 } else {
                     $errors = $form->getMessages();
                     foreach ($errors as $keyError => $valueError) {
-                        foreach ($appConfigForm as $keyForm => $valueForm) {
-                            if ($valueForm['spec']['name'] == $keyError &&
+                        // The field specs are under 'elements': looping over the whole form config read
+                        // ['spec'] on 'attributes'/'input_filter' and failed with a 500 on any invalid field
+                        // (e.g. the link refused since Mantis #0011249)
+                        foreach ($appConfigForm['elements'] ?? [] as $keyForm => $valueForm) {
+                            if (($valueForm['spec']['name'] ?? null) == $keyError &&
                                 !empty($valueForm['spec']['options']['label']))
                                 $errors[$keyError]['label'] = $valueForm['spec']['options']['label'];
                         }
@@ -670,6 +691,9 @@ class MelisCmsSliderDetailsController extends MelisAbstractActionController
         $data = array();
         $textMessage = 'tr_MelisCmsSliderDetails_delete_fail';
         $textTitle = 'tr_MelisCmsSliderDetails_delete_Title';
+        if (!$this->capAllowed('slides.delete')) {
+            return $this->capDeniedJson($textTitle);
+        }
         $melisSliderSvc = $this->getServiceManager()->get('MelisCmsSliderService');
 
         if($this->getRequest()->isPost()) {
@@ -710,6 +734,7 @@ class MelisCmsSliderDetailsController extends MelisAbstractActionController
         if (! $this->hasAccess('meliscms_slider_tools_section')) {
             return new JsonModel(['draw' => (int) $this->getRequest()->getPost('draw', 0), 'recordsTotal' => 0, 'recordsFiltered' => 0, 'data' => []]);
         }
+        if (!$this->capAllowed('slides.list')) { return $this->capDeniedTable(); }
         $success = 0;
         $colId = array();
         $dataCount = 0;
@@ -794,6 +819,10 @@ class MelisCmsSliderDetailsController extends MelisAbstractActionController
         /** @INFO: Access check (tool right) */
         if (! $this->hasAccess('meliscms_slider_tools_section')) {
             return new JsonModel(['success' => 0, 'textTitle' => '', 'textMessage' => 'tr_meliscore_microservice_api_key_no_access', 'errors' => [], 'datas' => []]);
+        }
+        // Action rights: reordering changes the slides → 'slides.edit' (as the React API)
+        if (!$this->capAllowed('slides.edit')) {
+            return $this->capDeniedJson('tr_MelisCmsSliderDetails_save_title');
         }
         $request = $this->getRequest();
         // Default Values
